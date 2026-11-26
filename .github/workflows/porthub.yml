@@ -89,7 +89,7 @@ jobs:
 
       - name: Android NDK and SDL
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
           git clone -q --depth 1 --branch release-2.30.9 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
           echo "RA2_SDL2_SRC_DIR=$RUNNER_TEMP/SDL2" >> "$GITHUB_ENV"
 
