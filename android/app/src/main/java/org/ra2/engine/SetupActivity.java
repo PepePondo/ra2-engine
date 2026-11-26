@@ -135,6 +135,125 @@ public class SetupActivity extends Activity {
         }
         buildUi();
         refresh();
+        if (!forceImport && portHubDir().isDirectory()
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            portHubImport();
+        }
+    }
+
+    /** PortHub copies the game to Internal storage/PortHub/Red Alert 2. */
+    static File portHubDir() {
+        return new File(android.os.Environment.getExternalStorageDirectory(), "PortHub/Red Alert 2");
+    }
+
+    /** Waiting for the player to allow "All files access" for the PortHub folder. */
+    private boolean askedForAccess = false;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (askedForAccess) {
+            askedForAccess = false;
+            if (android.os.Environment.isExternalStorageManager()) portHubImport();
+        }
+    }
+
+    /**
+     * PortHub: import the game from its folder by path instead of the folder picker. Needs
+     * "All files access"; declining leaves the usual import screen.
+     */
+    private void portHubImport() {
+        if (copying) return;
+        if (!android.os.Environment.isExternalStorageManager()) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Use the game PortHub copied?")
+                    .setMessage("PortHub copied Red Alert 2 to Internal storage/PortHub/Red Alert 2. To import it from "
+                            + "there, switch on \"All files access\" for this app on the next screen, then come back.")
+                    .setPositiveButton("Open settings", (d, w) -> {
+                        askedForAccess = true;
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    })
+                    .setNegativeButton("Pick a folder instead", null)
+                    .show();
+            return;
+        }
+        copying = true;
+        cancelImport = false;
+        progress.setVisibility(View.VISIBLE);
+        refresh();
+        importThread = new Thread(() -> importFromPortHub(portHubDir()), "porthub-import");
+        importThread.start();
+    }
+
+    private void importFromPortHub(File source) {
+        File dir = dataDir(this);
+        Map<String, File> found = new HashMap<>();
+        String error = null;
+        long total = 0;
+        try {
+            collect(source, found);
+            File[] subs = source.listFiles();
+            if (subs != null) for (File sub : subs) {
+                if (sub.isDirectory() && sub.getName().equalsIgnoreCase("movies")) collect(sub, found);
+            }
+            if (found.isEmpty()) throw new java.io.IOException(getString(R.string.setup_no_files));
+            for (File f : found.values()) total += f.length();
+            long done = 0;
+            byte[] buf = new byte[1 << 20];
+            for (Map.Entry<String, File> e : found.entrySet()) {
+                if (cancelImport) throw new java.io.IOException("cancelled");
+                File out = new File(dir, e.getKey());
+                File tmp = new File(dir, e.getKey() + ".part");
+                File parent = out.getParentFile();
+                //noinspection ResultOfMethodCallIgnored
+                if (parent != null) parent.mkdirs();
+                final String name = e.getKey();
+                ui.post(() -> status.setText(getString(R.string.setup_copying, name)));
+                try (InputStream in = new java.io.FileInputStream(e.getValue());
+                     OutputStream os = new FileOutputStream(tmp)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (cancelImport) throw new java.io.IOException("cancelled");
+                        os.write(buf, 0, n);
+                        done += n;
+                        final int p = total > 0 ? (int) (done * 1000 / total) : 0;
+                        ui.post(() -> progress.setProgress(p));
+                    }
+                }
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+                if (!tmp.renameTo(out)) throw new java.io.IOException("cannot rename " + tmp);
+            }
+            Log.i(TAG, "PortHub import done: " + found.size() + " files, " + total + " bytes");
+        } catch (Exception ex) {
+            Log.e(TAG, "PortHub import failed", ex);
+            error = ex.getMessage();
+            cleanParts(dir);
+        }
+        if (cancelImport) return;
+        final String err = error;
+        final int count = found.size();
+        ui.post(() -> {
+            copying = false;
+            progress.setVisibility(View.GONE);
+            refresh();
+            String head = err != null ? getString(R.string.setup_failed, err)
+                                      : getString(R.string.setup_imported, count);
+            status.setText(head + "\n\n" + status.getText());
+            if (err == null && missing(dataDir(this), true).isEmpty()) startGame();
+        });
+    }
+
+    /** The files in [folder] the engine reads, by the name the picker import gives them (see target()). */
+    private static void collect(File folder, Map<String, File> found) {
+        File[] files = folder.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            String t = target(f.getName());
+            if (t != null) found.put(t, f);
+        }
     }
 
     private int dp(int v) {

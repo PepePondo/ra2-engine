@@ -34,6 +34,8 @@
          Multiplayer (engine/net): UDP sockets need INTERNET; LAN discovery
          needs the Wi-Fi state and a MulticastLock (CHANGE_WIFI_MULTICAST_STATE)
          to receive broadcasts. All four are normal (install-time) permissions. -->
+    <!-- PortHub: import the game from Internal storage/PortHub/Red Alert 2 by path -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
